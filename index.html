@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Planner View</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0f13;color:#e6e8eb;font:16px/1.4 system-ui,sans-serif}
+form{display:grid;gap:12px;width:min(320px,90vw)} h1{font-size:20px;margin:0 0 4px} p{margin:0;color:#9aa3ad;font-size:14px}
+input,button{font:inherit;padding:10px 12px;border-radius:6px;border:1px solid #2a2f37;background:#161a20;color:inherit}
+button{background:#338ced;border-color:#338ced;color:#fff;cursor:pointer} button:disabled{opacity:.6;cursor:wait}
+#msg{min-height:1.4em} #msg.bad{color:#eb6263}
+</style></head>
+<body><form id="f"><h1>Planner View</h1><p>Enter the password to open the viewer.</p>
+<input id="pw" type="password" autocomplete="current-password" autofocus required aria-label="Password">
+<button id="go" type="submit">Open</button><p id="msg" role="status"></p></form>
+<script>
+const SEALED = {"iter":310000,"salt":"3B2nlcyXwlpnh+NxruAJig==","iv":"VU50c2jqGgjTsS6z","data":"D5KpjZrD81sgr0awUEguHOcqB1P81lRDa3vYydBtG3YakY76q69EzN50B+lmHBEGn6cH4O2d5oHkkSsGK673"};
+const un64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const msg = (t, bad) => { const m = document.getElementById("msg"); m.textContent = t; m.className = bad ? "bad" : ""; };
+async function open(password) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: un64(SEALED.salt), iterations: SEALED.iter, hash: "SHA-256" },
+                                           base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(SEALED.iv) }, key, un64(SEALED.data)))).url;
+}
+document.getElementById("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const pw = document.getElementById("pw").value, go = document.getElementById("go");
+  go.disabled = true; msg("Checking…");
+  let url;
+  try { url = await open(pw); } catch { go.disabled = false; msg("Wrong password.", true); return; }
+  msg("Connecting to the viewer…");
+  try {                                   // is the viewer up? (an opaque request: it fails only if the address does not answer)
+    await Promise.race([fetch(url + "/login", { mode: "no-cors", cache: "no-store" }), new Promise((_, no) => setTimeout(no, 12000))]);
+  } catch { go.disabled = false; msg("The viewer is not reachable right now. Try again in a few minutes, or tell whoever runs it.", true); return; }
+  const form = Object.assign(document.createElement("form"), { method: "post", action: url + "/login" });
+  form.appendChild(Object.assign(document.createElement("input"), { type: "hidden", name: "password", value: pw }));
+  document.body.appendChild(form); form.submit();
+});
+</script></body></html>
